@@ -28,7 +28,7 @@ function isFingerCurled(lm: LandmarkPoint[], tipIdx: number, pipIdx: number): bo
  * Rear camera (environment): NO horizontal mirroring.
  * Front camera (user): mirrored to match front video.
  */
-function mapLandmarkToScreen(
+export function mapLandmarkToScreen(
   lmX: number,
   lmY: number,
   videoW: number,

@@ -1,5 +1,6 @@
 import { getTierProfile } from '../core/device';
 import { store } from '../core/store';
+import { trackerStatus } from '../gestures/trackerStatus';
 
 export interface NativeBridge {
   hasCameraPermission?: () => boolean;
@@ -89,12 +90,14 @@ class CameraManager {
 
     if (!navigator.mediaDevices?.getUserMedia) {
       store.setState({ cameraStatus: 'missing' });
+      trackerStatus.set({ camera: false, error: 'getUserMedia unsupported' });
       return 'missing';
     }
 
     const nativeAllowed = await this.ensureNativeCameraPermission();
     if (!nativeAllowed) {
       store.setState({ cameraStatus: 'denied' });
+      trackerStatus.set({ camera: false, error: 'Camera permission denied' });
       return 'denied';
     }
 
@@ -118,13 +121,21 @@ class CameraManager {
       this.stream = stream;
       if (this.videoEl) {
         this.videoEl.srcObject = stream;
-        await this.videoEl.play().catch(() => {});
+        await this.videoEl.play().catch((playErr) => {
+          trackerStatus.set({
+            error: playErr instanceof Error ? playErr.message : 'Video play failed',
+          });
+        });
       }
       store.setState({ cameraStatus: 'granted' });
+      trackerStatus.set({ camera: true, error: '' });
       this.notify();
       return 'granted';
     } catch (err) {
-      const name = (err as DOMException)?.name || '';
+      const domErr = err as DOMException;
+      const name = domErr?.name || '';
+      const msg = domErr?.message || name || 'Camera error';
+      trackerStatus.set({ camera: false, error: `Camera: ${msg}` });
       if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
         store.setState({ cameraStatus: 'missing' });
         return 'missing';
@@ -142,6 +153,7 @@ class CameraManager {
     if (this.videoEl) {
       this.videoEl.srcObject = null;
     }
+    trackerStatus.set({ camera: false, hands: 0 });
     this.notify();
   }
 

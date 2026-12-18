@@ -82,7 +82,7 @@ export const HandCursorOverlay: React.FC = () => {
         position: 'fixed',
         inset: 0,
         pointerEvents: 'none',
-        zIndex: 9999,
+        zIndex: 2147483002,
       }}
     >
       {/* Primary Hand Cursor - sole #8fe3ff cyan accent */}

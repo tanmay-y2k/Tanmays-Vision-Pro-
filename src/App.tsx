@@ -1,12 +1,15 @@
 import React, { useEffect } from 'react';
 import { cameraManager } from './camera/camera';
 import { PassthroughBackground } from './camera/passthrough';
-import { store, useStore } from './core/store';
+import { useStore } from './core/store';
+import { landmarkerEngine } from './gestures/landmarkerEngine';
 import { handTracker } from './gestures/tracker';
 import { LauncherDock } from './launcher/dock';
 import { gyroTracker } from './sensors/gyro';
 import { SpatialWorkspace } from './spatial/workspace';
 import { DebugOverlay } from './ui/DebugOverlay';
+import { HandSkeleton } from './ui/HandSkeleton';
+import { TrackerStatusPanel } from './ui/TrackerStatusPanel';
 import { HandCursorOverlay } from './ui/cursor';
 import { PinchKeyboard } from './ui/keyboard';
 import { ToastBanner } from './ui/toast';
@@ -18,7 +21,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     window.AetherNative?.setImmersive?.(true);
+    void landmarkerEngine.ensureLoaded();
+  }, []);
 
+  useEffect(() => {
     if (firstRunStep === 'complete') {
       gyroTracker.start();
       cameraManager.start().then((res) => {
@@ -52,6 +58,8 @@ export const App: React.FC = () => {
       <ToastBanner />
       <DebugOverlay />
       <FirstRunFlow />
+      <HandSkeleton />
+      <TrackerStatusPanel />
       <HandCursorOverlay />
     </div>
   );

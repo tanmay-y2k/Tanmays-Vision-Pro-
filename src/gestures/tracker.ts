@@ -4,18 +4,16 @@ import { sharedLoop } from '../core/loop';
 import { LandmarkPoint, store } from '../core/store';
 import { CalibrationSession } from './calibration';
 import { GestureClassifier } from './classifier';
+import { landmarkerEngine } from './landmarkerEngine';
+import { trackerStatus } from './trackerStatus';
 
 class HandTracker {
-  private worker: Worker | null = null;
-  private workerReady = false;
-  private workerBusy = false;
   private running = false;
   private unsubLoop: (() => void) | null = null;
   private lastInferTime = 0;
+  private lastTimestamp = 0;
   private lastHandSeenTime = 0;
   private lastInferenceMs = 0;
-  private captureCanvas: HTMLCanvasElement | null = null;
-  private captureCtx: CanvasRenderingContext2D | null = null;
 
   public classifier = new GestureClassifier();
   private calibSession: CalibrationSession | null = null;
@@ -41,7 +39,14 @@ class HandTracker {
     this.running = true;
     this.lastHandSeenTime = performance.now();
 
-    this.initWorker();
+    void landmarkerEngine.ensureLoaded().then((lm) => {
+      if (lm && this.running) {
+        store.updateHandsDirect(store.getState().hand, store.getState().secondHand, {
+          workerActive: true,
+        });
+      }
+    });
+
     this.unsubLoop = sharedLoop.subscribe((now) => {
       this.tick(now);
     });
@@ -51,84 +56,21 @@ class HandTracker {
     this.running = false;
     this.unsubLoop?.();
     this.unsubLoop = null;
-    if (this.worker) {
-      this.worker.terminate();
-      this.worker = null;
-    }
-    this.workerReady = false;
-    this.workerBusy = false;
-  }
-
-  private initWorker(): void {
-    if (this.worker) return;
-    try {
-      this.worker = new Worker(new URL('./tracker.worker.ts', import.meta.url), {
-        type: 'module',
-      });
-      this.worker.onmessage = (ev: MessageEvent) => {
-        const msg = ev.data;
-        if (!msg) return;
-        if (msg.type === 'ready') {
-          this.workerReady = !!msg.ok;
-          store.updateHandsDirect(store.getState().hand, store.getState().secondHand, {
-            workerActive: !!msg.ok,
-          });
-          return;
-        }
-        if (msg.type === 'result') {
-          this.workerBusy = false;
-          this.lastInferenceMs = msg.inferenceMs ?? 0;
-          const landmarks = (msg.landmarks ?? []) as LandmarkPoint[][];
-          const handednesses = (msg.handednesses ?? []) as (('Left' | 'Right') | null)[];
-          const now = performance.now();
-          if (landmarks.length > 0) {
-            this.lastHandSeenTime = now;
-            if (this.calibSession) {
-              this.calibSession.addSample(this.calibPhase, landmarks[0]);
-            }
-          }
-          const video = cameraManager.getVideoElement();
-          const vw = video?.videoWidth || 640;
-          const vh = video?.videoHeight || 480;
-          const { primary, secondary } = this.classifier.process(
-            landmarks,
-            now,
-            msg.confidence ?? 0,
-            vw,
-            vh,
-            handednesses
-          );
-          const idleMode = now - this.lastHandSeenTime > 2000;
-          store.updateHandsDirect(primary, secondary, {
-            fps: sharedLoop.currentFps,
-            inferenceMs: this.lastInferenceMs,
-            idleMode,
-          });
-        }
-      };
-      this.worker.onerror = () => {
-        this.workerBusy = false;
-        this.workerReady = false;
-      };
-      this.worker.postMessage({ type: 'init' });
-    } catch {
-      this.workerReady = false;
-    }
   }
 
   private tick(now: number): void {
-    if (document.hidden) return;
+    if (document.hidden || !this.running) return;
+
     const state = store.getState();
     const profile = getTierProfile(state.settings.qualityTier, state.settings.lowPower);
     const idleMode = now - this.lastHandSeenTime > 2000;
     const targetFps = idleMode ? profile.idleInferFps : profile.activeInferFps;
     const intervalMs = 1000 / Math.max(1, targetFps);
 
-    // Always update FPS counter smoothly
     if (now - this.lastInferTime < intervalMs) return;
 
     const video = cameraManager.getVideoElement();
-    if (!video || video.readyState < 2 || video.videoWidth === 0) {
+    if (!video || video.readyState < 2 || video.videoWidth <= 0) {
       store.updateHandsDirect(state.hand, state.secondHand, {
         fps: sharedLoop.currentFps,
         effectiveDetectFps: targetFps,
@@ -137,46 +79,63 @@ class HandTracker {
       return;
     }
 
-    if (!this.worker || !this.workerReady || this.workerBusy) {
+    const landmarker = landmarkerEngine.getLandmarker();
+    if (!landmarker) {
       return;
     }
 
     this.lastInferTime = now;
-    this.workerBusy = true;
+    const ts = Math.max(this.lastTimestamp + 1, Math.round(now));
+    this.lastTimestamp = ts;
 
-    const w = profile.cameraWidth;
-    const h = profile.cameraHeight;
+    try {
+      const t0 = performance.now();
+      const res = landmarker.detectForVideo(video, ts);
+      const inferenceMs = Math.round(performance.now() - t0);
+      this.lastInferenceMs = inferenceMs;
 
-    if (!this.captureCanvas) {
-      this.captureCanvas = document.createElement('canvas');
-      this.captureCtx = this.captureCanvas.getContext('2d', { willReadFrequently: false });
-    }
-    if (this.captureCanvas.width !== w || this.captureCanvas.height !== h) {
-      this.captureCanvas.width = w;
-      this.captureCanvas.height = h;
-    }
+      const landmarks = (res.landmarks ?? []) as LandmarkPoint[][];
+      const handednesses = (res.handednesses?.map((h) => h?.[0]?.categoryName ?? null) ?? []) as (
+        | 'Left'
+        | 'Right'
+        | null
+      )[];
+      const confidence =
+        res.handednesses?.[0]?.[0]?.score ?? (landmarks.length > 0 ? 0.85 : 0);
 
-    if (this.captureCtx) {
-      this.captureCtx.drawImage(video, 0, 0, w, h);
-      createImageBitmap(this.captureCanvas)
-        .then((bitmap) => {
-          if (!this.worker || !this.running) {
-            bitmap.close();
-            this.workerBusy = false;
-            return;
-          }
-          this.worker.postMessage({ type: 'frame', bitmap, ts: now }, [bitmap]);
-          store.updateHandsDirect(store.getState().hand, store.getState().secondHand, {
-            fps: sharedLoop.currentFps,
-            effectiveDetectFps: targetFps,
-            idleMode,
-          });
-        })
-        .catch(() => {
-          this.workerBusy = false;
-        });
-    } else {
-      this.workerBusy = false;
+      if (landmarks.length > 0) {
+        this.lastHandSeenTime = now;
+        if (this.calibSession) {
+          this.calibSession.addSample(this.calibPhase, landmarks[0]);
+        }
+      }
+
+      const { primary, secondary } = this.classifier.process(
+        landmarks,
+        now,
+        confidence,
+        video.videoWidth,
+        video.videoHeight,
+        handednesses
+      );
+
+      const postIdle = now - this.lastHandSeenTime > 2000;
+      trackerStatus.set({
+        camera: true,
+        hands: landmarks.length,
+        inferenceMs,
+      });
+
+      store.updateHandsDirect(primary, secondary, {
+        fps: sharedLoop.currentFps,
+        inferenceMs: this.lastInferenceMs,
+        effectiveDetectFps: targetFps,
+        idleMode: postIdle,
+        workerActive: true,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || 'detectForVideo failed');
+      trackerStatus.set({ error: `Detect: ${msg}` });
     }
   }
 }

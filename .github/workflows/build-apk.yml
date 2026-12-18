@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Bundle MediaPipe model and wasm
+        run: node scripts/prepare-mediapipe.mjs
+
       - name: Build Vite bundle
         run: npx vite build
 

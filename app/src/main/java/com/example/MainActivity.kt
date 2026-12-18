@@ -102,14 +102,26 @@ class MainActivity : ComponentActivity() {
             val assetPath = "public/$rawPath"
             return try {
               val stream = assets.open(assetPath)
-              WebResourceResponse(
-                guessMimeType(rawPath),
-                "UTF-8",
-                200,
-                "OK",
-                mapOf("Access-Control-Allow-Origin" to "*"),
-                stream
-              )
+              if (request.method.equals("HEAD", ignoreCase = true)) {
+                stream.close()
+                WebResourceResponse(
+                  guessMimeType(rawPath),
+                  "UTF-8",
+                  200,
+                  "OK",
+                  mapOf("Access-Control-Allow-Origin" to "*"),
+                  ByteArrayInputStream(ByteArray(0))
+                )
+              } else {
+                WebResourceResponse(
+                  guessMimeType(rawPath),
+                  "UTF-8",
+                  200,
+                  "OK",
+                  mapOf("Access-Control-Allow-Origin" to "*"),
+                  stream
+                )
+              }
             } catch (_: Exception) {
               WebResourceResponse(
                 "text/plain",

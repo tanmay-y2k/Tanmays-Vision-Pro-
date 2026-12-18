@@ -19,3 +19,4 @@ debug.keystore
 .android-preview/
 node_modules/
 dist/
+public/mediapipe/
