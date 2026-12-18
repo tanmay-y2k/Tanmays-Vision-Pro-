@@ -6,6 +6,7 @@ export const PassthroughBackground: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const dim = useStore((s) => s.settings.passthroughDim);
   const vrMode = useStore((s) => s.vrMode);
+  const cameraFacing = useStore((s) => s.settings.cameraFacing);
 
   useEffect(() => {
     cameraManager.setVideoElement(videoRef.current);
@@ -38,7 +39,7 @@ export const PassthroughBackground: React.FC = () => {
           width: '100%',
           height: '100%',
           objectFit: 'cover',
-          transform: 'scaleX(-1)',
+          transform: cameraFacing === 'user' ? 'scaleX(-1)' : 'none',
           opacity: vrMode ? 0 : opacity,
           transition: 'opacity 180ms ease-out',
         }}

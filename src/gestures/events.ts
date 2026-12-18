@@ -1,12 +1,19 @@
 export type GestureEventMap = {
   tap: { x: number; y: number };
   dwellClick: { x: number; y: number };
-  dragStart: { x: number; y: number };
-  dragMove: { x: number; y: number; dx: number; dy: number };
+  dragStart: { x: number; y: number; handSize: number };
+  dragMove: { x: number; y: number; dx: number; dy: number; handSize: number };
   dragEnd: { x: number; y: number };
-  twoHandZoom: { scaleDelta: number; distance: number };
+  twoHandZoom: {
+    p1: { x: number; y: number };
+    p2: { x: number; y: number };
+    scaleDelta: number;
+    distance: number;
+  };
+  twoHandZoomEnd: undefined;
   toggleLauncher: undefined;
-  closeWindow: undefined;
+  closeWindow: { x: number; y: number };
+  minimizeWindow: { x: number; y: number };
   exitVr: undefined;
   swipeWorkspace: { direction: 'left' | 'right' };
   scroll: { deltaY: number; x: number; y: number };

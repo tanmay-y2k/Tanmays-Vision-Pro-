@@ -127,7 +127,7 @@ export const VrModeOverlay: React.FC = () => {
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            transform: 'scaleX(-1)',
+            transform: settings.cameraFacing === 'user' ? 'scaleX(-1)' : 'none',
             opacity: passthroughOpacity,
             pointerEvents: 'none',
           }}

@@ -19,6 +19,7 @@ export const SpatialWindowView: React.FC<SpatialWindowViewProps> = ({
   onDragStateChange,
 }) => {
   const ref = useRef<HTMLDivElement | null>(null);
+  const sizeBadgeRef = useRef<HTMLDivElement | null>(null);
   const lang = useStore((s) => s.settings.language);
   const strings = getStrings(lang);
   const AppComp = getAppComponent(win.appId);
@@ -40,25 +41,78 @@ export const SpatialWindowView: React.FC<SpatialWindowViewProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    const applyTransform = () => {
+    const applyFrame = () => {
       const el = ref.current;
       if (!el) return;
       const state = store.getState();
+      const live = store.liveWindowOverrides.get(win.id);
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const curX = live ? live.x : win.x;
+      const curY = live ? live.y : win.y;
+      const curZ = live ? live.z : win.z;
+      const curW = win.maximized ? Math.max(260, vw - 24) : live ? live.w : win.w;
+      const curH = win.maximized ? Math.max(220, vh - 120) : live ? live.h : win.h;
+
       const { scale, parallaxX, parallaxY } = computeDepthTransform(
-        win.z,
+        curZ,
         state.headPose,
         eyeSign,
         state.settings.ipd
       );
+
+      if (live) {
+        el.style.width = `${curW}px`;
+        el.style.height = `${curH}px`;
+        el.style.marginLeft = `${-curW / 2}px`;
+        el.style.marginTop = `${-curH / 2}px`;
+      } else {
+        const baseW = win.maximized ? Math.max(260, vw - 24) : win.w;
+        const baseH = win.maximized ? Math.max(220, vh - 120) : win.h;
+        el.style.width = `${baseW}px`;
+        el.style.height = `${baseH}px`;
+        el.style.marginLeft = `${-baseW / 2}px`;
+        el.style.marginTop = `${-baseH / 2}px`;
+      }
+
       if (win.maximized) {
         el.style.transform = `translate3d(${parallaxX * 0.25}px, ${parallaxY * 0.25}px, 0) scale(1)`;
       } else {
-        el.style.transform = `translate3d(${win.x + parallaxX}px, ${win.y + parallaxY}px, 0) scale(${scale})`;
+        el.style.transform = `translate3d(${curX + parallaxX}px, ${curY + parallaxY}px, 0) scale(${scale})`;
+      }
+
+      // Hover cyan outline feedback (ref-driven, zero React re-renders)
+      if (interactive) {
+        const isHovered = store.hoveredWindowId === win.id;
+        if (isHovered) {
+          el.style.border = '1px solid #8fe3ff';
+          el.style.boxShadow = '0 0 0 1px rgba(143, 227, 255, 0.3), 0 12px 36px rgba(0,0,0,0.85)';
+        } else {
+          el.style.border = win.focused
+            ? '1px solid rgba(255, 255, 255, 0.62)'
+            : '1px solid rgba(255, 255, 255, 0.2)';
+          el.style.boxShadow = win.focused
+            ? '0 12px 36px rgba(0,0,0,0.85)'
+            : '0 4px 18px rgba(0,0,0,0.65)';
+        }
+      }
+
+      // Live resize dimensions badge
+      const badge = sizeBadgeRef.current;
+      if (badge) {
+        if (live?.resizing) {
+          badge.style.display = 'block';
+          badge.textContent = `${Math.round(curW)} × ${Math.round(curH)}`;
+        } else {
+          badge.style.display = 'none';
+        }
       }
     };
-    applyTransform();
-    return store.subscribeFrame(applyTransform);
-  }, [win.x, win.y, win.z, win.maximized, eyeSign]);
+
+    applyFrame();
+    return store.subscribeFrame(applyFrame);
+  }, [win.id, win.x, win.y, win.z, win.w, win.h, win.maximized, win.focused, eyeSign, interactive]);
 
   if (win.minimized) return null;
 
@@ -119,26 +173,32 @@ export const SpatialWindowView: React.FC<SpatialWindowViewProps> = ({
         onPointerMove={(e) => {
           const d = dragStartRef.current;
           if (!d || d.pointerId !== e.pointerId) return;
-          windowManager.moveWindow(
-            win.id,
-            d.origX + (e.clientX - d.startX),
-            d.origY + (e.clientY - d.startY),
-            false
-          );
+          store.setLiveWindowOverride(win.id, {
+            x: d.origX + (e.clientX - d.startX),
+            y: d.origY + (e.clientY - d.startY),
+            z: win.z,
+            w: win.w,
+            h: win.h,
+          });
         }}
         onPointerUp={(e) => {
           const d = dragStartRef.current;
           if (!d || d.pointerId !== e.pointerId) return;
-          windowManager.moveWindow(
-            win.id,
-            d.origX + (e.clientX - d.startX),
-            d.origY + (e.clientY - d.startY),
-            true
-          );
+          const finalX = d.origX + (e.clientX - d.startX);
+          const finalY = d.origY + (e.clientY - d.startY);
+          store.setLiveWindowOverride(win.id, null);
+          windowManager.commitWindowRect(win.id, {
+            x: finalX,
+            y: finalY,
+            z: win.z,
+            w: win.w,
+            h: win.h,
+          });
           dragStartRef.current = null;
           onDragStateChange?.(false);
         }}
         onPointerCancel={() => {
+          store.setLiveWindowOverride(win.id, null);
           dragStartRef.current = null;
           onDragStateChange?.(false);
         }}
@@ -244,6 +304,25 @@ export const SpatialWindowView: React.FC<SpatialWindowViewProps> = ({
         </Suspense>
       </div>
 
+      {/* Live Resize Dimension Badge (ref-driven) */}
+      <div
+        ref={sizeBadgeRef}
+        style={{
+          display: 'none',
+          position: 'absolute',
+          right: 28,
+          bottom: 6,
+          padding: '2px 7px',
+          borderRadius: 6,
+          backgroundColor: 'rgba(0,0,0,0.9)',
+          border: '1px solid rgba(143,227,255,0.75)',
+          color: '#8fe3ff',
+          fontSize: 10,
+          fontFamily: 'monospace',
+          pointerEvents: 'none',
+        }}
+      />
+
       {/* Bottom-Right Resize Handle */}
       {!win.maximized && interactive && (
         <div
@@ -263,30 +342,42 @@ export const SpatialWindowView: React.FC<SpatialWindowViewProps> = ({
           onPointerMove={(e) => {
             const r = resizeStartRef.current;
             if (!r || r.pointerId !== e.pointerId) return;
-            windowManager.resizeWindow(
-              win.id,
-              r.origW + (e.clientX - r.startX) * 2,
-              r.origH + (e.clientY - r.startY) * 2,
-              false
-            );
+            const nw = Math.max(240, Math.min(860, r.origW + (e.clientX - r.startX) * 2));
+            const nh = Math.max(190, Math.min(720, r.origH + (e.clientY - r.startY) * 2));
+            store.setLiveWindowOverride(win.id, {
+              x: win.x,
+              y: win.y,
+              z: win.z,
+              w: nw,
+              h: nh,
+              resizing: true,
+            });
           }}
           onPointerUp={(e) => {
             const r = resizeStartRef.current;
             if (!r || r.pointerId !== e.pointerId) return;
-            windowManager.resizeWindow(
-              win.id,
-              r.origW + (e.clientX - r.startX) * 2,
-              r.origH + (e.clientY - r.startY) * 2,
-              true
-            );
+            const nw = Math.max(240, Math.min(860, r.origW + (e.clientX - r.startX) * 2));
+            const nh = Math.max(190, Math.min(720, r.origH + (e.clientY - r.startY) * 2));
+            store.setLiveWindowOverride(win.id, null);
+            windowManager.commitWindowRect(win.id, {
+              x: win.x,
+              y: win.y,
+              z: win.z,
+              w: nw,
+              h: nh,
+            });
+            resizeStartRef.current = null;
+          }}
+          onPointerCancel={() => {
+            store.setLiveWindowOverride(win.id, null);
             resizeStartRef.current = null;
           }}
           style={{
             position: 'absolute',
             right: 0,
             bottom: 0,
-            width: 28,
-            height: 28,
+            width: 30,
+            height: 30,
             cursor: 'nwse-resize',
             display: 'flex',
             alignItems: 'flex-end',
@@ -296,7 +387,7 @@ export const SpatialWindowView: React.FC<SpatialWindowViewProps> = ({
           }}
         >
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-            <path d="M9 1L1 9M9 5L5 9" stroke="rgba(255,255,255,0.45)" strokeWidth="1.2" />
+            <path d="M9 1L1 9M9 5L5 9" stroke="rgba(255,255,255,0.5)" strokeWidth="1.2" />
           </svg>
         </div>
       )}

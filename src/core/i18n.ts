@@ -69,6 +69,7 @@ export interface I18nStrings {
     fist: string;
     swipe_left: string;
     swipe_right: string;
+    swipe_down: string;
     two_finger_scroll: string;
     thumbs_up: string;
     palm_flip: string;
@@ -77,6 +78,9 @@ export interface I18nStrings {
   };
   settings: {
     language: string;
+    cameraFacing: string;
+    cameraBack: string;
+    cameraFront: string;
     qualityTier: string;
     tierHigh: string;
     tierBalanced: string;
@@ -223,6 +227,7 @@ const en: I18nStrings = {
     fist: 'Fist',
     swipe_left: 'Swipe Left',
     swipe_right: 'Swipe Right',
+    swipe_down: 'Swipe Down',
     two_finger_scroll: '2-Finger Scroll',
     thumbs_up: 'Thumbs Up',
     palm_flip: 'Palm Flip',
@@ -231,6 +236,9 @@ const en: I18nStrings = {
   },
   settings: {
     language: 'Language',
+    cameraFacing: 'Camera',
+    cameraBack: 'Back (AR)',
+    cameraFront: 'Front',
     qualityTier: 'Quality Tier',
     tierHigh: 'High',
     tierBalanced: 'Balanced',
@@ -377,6 +385,7 @@ const hi: I18nStrings = {
     fist: 'मुट्ठी',
     swipe_left: 'बाएं स्वाइप',
     swipe_right: 'दाएं स्वाइप',
+    swipe_down: 'नीचे स्वाइप',
     two_finger_scroll: '2-फिंगर स्क्रॉल',
     thumbs_up: 'थम्स अप',
     palm_flip: 'पाम फ्लिप',
@@ -385,6 +394,9 @@ const hi: I18nStrings = {
   },
   settings: {
     language: 'भाषा (Language)',
+    cameraFacing: 'कैमरा',
+    cameraBack: 'पीछे (AR)',
+    cameraFront: 'आगे',
     qualityTier: 'क्वालिटी टियर',
     tierHigh: 'हाई',
     tierBalanced: 'बैलेंस्ड',

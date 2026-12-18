@@ -79,6 +79,7 @@ class HandTracker {
           this.workerBusy = false;
           this.lastInferenceMs = msg.inferenceMs ?? 0;
           const landmarks = (msg.landmarks ?? []) as LandmarkPoint[][];
+          const handednesses = (msg.handednesses ?? []) as (('Left' | 'Right') | null)[];
           const now = performance.now();
           if (landmarks.length > 0) {
             this.lastHandSeenTime = now;
@@ -86,10 +87,16 @@ class HandTracker {
               this.calibSession.addSample(this.calibPhase, landmarks[0]);
             }
           }
+          const video = cameraManager.getVideoElement();
+          const vw = video?.videoWidth || 640;
+          const vh = video?.videoHeight || 480;
           const { primary, secondary } = this.classifier.process(
             landmarks,
             now,
-            msg.confidence ?? 0
+            msg.confidence ?? 0,
+            vw,
+            vh,
+            handednesses
           );
           const idleMode = now - this.lastHandSeenTime > 2000;
           store.updateHandsDirect(primary, secondary, {

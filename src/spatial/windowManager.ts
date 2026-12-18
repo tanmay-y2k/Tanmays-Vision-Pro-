@@ -93,13 +93,34 @@ export const windowManager = {
   },
 
   resizeWindow(id: string, width: number, height: number, snap = false): void {
-    const wClamped = Math.max(240, Math.min(900, snap ? snapToGrid(width) : width));
-    const hClamped = Math.max(190, Math.min(760, snap ? snapToGrid(height) : height));
+    const wClamped = Math.max(240, Math.min(860, snap ? snapToGrid(width) : width));
+    const hClamped = Math.max(190, Math.min(720, snap ? snapToGrid(height) : height));
     const updated = store.getState().windows.map((win) =>
       win.id === id ? { ...win, w: wClamped, h: hClamped, maximized: false } : win
     );
     store.setState({ windows: updated });
     if (snap) store.saveLayout();
+  },
+
+  commitWindowRect(
+    id: string,
+    rect: { x: number; y: number; z: number; w: number; h: number }
+  ): void {
+    const updated = store.getState().windows.map((win) =>
+      win.id === id
+        ? {
+            ...win,
+            x: snapToGrid(rect.x),
+            y: snapToGrid(rect.y),
+            z: Math.max(-140, Math.min(140, Math.round(rect.z))),
+            w: Math.max(240, Math.min(860, snapToGrid(rect.w))),
+            h: Math.max(190, Math.min(720, snapToGrid(rect.h))),
+            maximized: false,
+          }
+        : win
+    );
+    store.setState({ windows: updated });
+    store.saveLayout();
   },
 
   zoomFocusedWindow(scaleDelta: number): void {

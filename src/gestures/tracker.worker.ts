@@ -73,9 +73,12 @@ self.onmessage = async (ev: MessageEvent) => {
       const res = landmarker.detectForVideo(bitmap, ts);
       const inferenceMs = Math.round(performance.now() - t0);
       const confidence = res.handednesses?.[0]?.[0]?.score ?? (res.landmarks?.length ? 0.85 : 0);
+      const handednesses =
+        res.handednesses?.map((h) => h?.[0]?.categoryName ?? null) ?? [];
       self.postMessage({
         type: 'result',
         landmarks: res.landmarks ?? [],
+        handednesses,
         confidence,
         inferenceMs,
       });

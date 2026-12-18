@@ -1,15 +1,20 @@
 import React, { useEffect, useRef } from 'react';
+import { getStrings } from '../core/i18n';
 import { store, useStore } from '../core/store';
 
 export const HandCursorOverlay: React.FC = () => {
   const vrMode = useStore((s) => s.vrMode);
+  const lang = useStore((s) => s.settings.language);
   const primaryRef = useRef<HTMLDivElement | null>(null);
   const ringRef = useRef<SVGCircleElement | null>(null);
   const dotRef = useRef<HTMLDivElement | null>(null);
+  const labelRef = useRef<HTMLDivElement | null>(null);
   const secondRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const CIRCUMFERENCE = 2 * Math.PI * 14;
+    const strings = getStrings(lang);
+
     const update = () => {
       const state = store.getState();
       const el = primaryRef.current;
@@ -25,12 +30,28 @@ export const HandCursorOverlay: React.FC = () => {
         el.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${scale})`;
 
         if (ringRef.current) {
-          const offset = CIRCUMFERENCE * (1 - state.hand.dwellProgress);
+          // Show fist close confirmation ring (0.5s) or dwell progress ring (1.2s)
+          const progress =
+            state.hand.fistProgress > 0
+              ? state.hand.fistProgress
+              : state.hand.dwellProgress;
+          const offset = CIRCUMFERENCE * (1 - progress);
           ringRef.current.style.strokeDashoffset = `${offset}`;
+          ringRef.current.style.stroke =
+            state.hand.fistProgress > 0 ? '#ffffff' : '#8fe3ff';
         }
         if (dotRef.current) {
           dotRef.current.style.backgroundColor =
             state.hand.pinchStrength > 0.65 ? '#8fe3ff' : 'rgba(143, 227, 255, 0.38)';
+        }
+        if (labelRef.current) {
+          const g = state.hand.gesture;
+          if (g && g !== 'none') {
+            labelRef.current.style.display = 'block';
+            labelRef.current.textContent = strings.gestures[g] ?? g;
+          } else {
+            labelRef.current.style.display = 'none';
+          }
         }
       }
 
@@ -49,7 +70,7 @@ export const HandCursorOverlay: React.FC = () => {
 
     update();
     return store.subscribeFrame(update);
-  }, []);
+  }, [lang]);
 
   if (vrMode) return null;
 
@@ -95,7 +116,7 @@ export const HandCursorOverlay: React.FC = () => {
             r="14"
             fill="none"
             stroke="#8fe3ff"
-            strokeWidth="2"
+            strokeWidth="2.2"
             strokeDasharray={CIRC}
             strokeDashoffset={CIRC}
             transform="rotate(-90 17 17)"
@@ -116,9 +137,27 @@ export const HandCursorOverlay: React.FC = () => {
             backgroundColor: 'rgba(143, 227, 255, 0.38)',
           }}
         />
+        {/* Active gesture name small label */}
+        <div
+          ref={labelRef}
+          style={{
+            display: 'none',
+            position: 'absolute',
+            left: 38,
+            top: 8,
+            padding: '2px 6px',
+            borderRadius: 6,
+            backgroundColor: 'rgba(0, 0, 0, 0.88)',
+            border: '1px solid rgba(255, 255, 255, 0.25)',
+            color: '#ffffff',
+            fontSize: 10,
+            whiteSpace: 'nowrap',
+            letterSpacing: '0.02em',
+          }}
+        />
       </div>
 
-      {/* Secondary Hand Cursor (for two-hand gestures) */}
+      {/* Secondary Hand Cursor */}
       <div
         ref={secondRef}
         style={{

@@ -8,6 +8,7 @@ import { AppComponentProps } from '../../launcher/appRegistry';
 const CameraApp: React.FC<AppComponentProps> = () => {
   const lang = useStore((s) => s.settings.language);
   const cameraStatus = useStore((s) => s.cameraStatus);
+  const cameraFacing = useStore((s) => s.settings.cameraFacing);
   const strings = getStrings(lang);
   const previewRef = useRef<HTMLVideoElement | null>(null);
 
@@ -61,7 +62,12 @@ const CameraApp: React.FC<AppComponentProps> = () => {
             muted
             playsInline
             autoPlay
-            style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transform: cameraFacing === 'user' ? 'scaleX(-1)' : 'none',
+            }}
           />
         ) : (
           <div style={{ padding: 14, textAlign: 'center', fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>

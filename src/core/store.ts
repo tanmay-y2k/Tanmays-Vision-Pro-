@@ -24,6 +24,7 @@ export type GestureName =
   | 'fist'
   | 'swipe_left'
   | 'swipe_right'
+  | 'swipe_down'
   | 'two_finger_scroll'
   | 'thumbs_up'
   | 'palm_flip'
@@ -63,6 +64,18 @@ export interface HandState {
   confidence: number;
   pinchStrength: number; // 0..1
   dwellProgress: number; // 0..1
+  fistProgress: number; // 0..1 confirmation ring for 0.5s fist close
+  handSize: number; // normalized wrist-to-middle-MCP scale for push/pull
+  handedness: 'Left' | 'Right' | null;
+}
+
+export interface LiveWindowOverride {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  resizing?: boolean;
 }
 
 export interface HeadPose {
@@ -74,6 +87,7 @@ export interface HeadPose {
 
 export interface AetherSettings {
   qualityTier: QualityTier;
+  cameraFacing: 'environment' | 'user';
   gestureSensitivity: number; // 0.5..1.8
   gyroSensitivity: number; // 0.2..2.5
   ipd: number; // 54..74 mm
@@ -127,6 +141,7 @@ const caps = detectDeviceCapabilities();
 
 const DEFAULT_SETTINGS: AetherSettings = {
   qualityTier: caps.recommendedTier,
+  cameraFacing: 'environment',
   gestureSensitivity: 1.0,
   gyroSensitivity: 1.0,
   ipd: 64,
@@ -148,6 +163,9 @@ const EMPTY_HAND = (): HandState => ({
   confidence: 0,
   pinchStrength: 0,
   dwellProgress: 0,
+  fistProgress: 0,
+  handSize: 0.15,
+  handedness: null,
 });
 
 const savedSettings = storage.get<Partial<AetherSettings>>('settings', {});
@@ -200,9 +218,27 @@ class AetherStore {
   private listeners = new Set<() => void>();
   private frameListeners = new Set<(state: AetherState) => void>();
   private toastTimer: number | null = null;
+  public hoveredWindowId: string | null = null;
+  public liveWindowOverrides = new Map<string, LiveWindowOverride>();
 
   getState(): AetherState {
     return this.state;
+  }
+
+  setHoveredWindowDirect(id: string | null): void {
+    if (this.hoveredWindowId !== id) {
+      this.hoveredWindowId = id;
+      this.notifyFrame();
+    }
+  }
+
+  setLiveWindowOverride(id: string, override: LiveWindowOverride | null): void {
+    if (override) {
+      this.liveWindowOverrides.set(id, override);
+    } else {
+      this.liveWindowOverrides.delete(id);
+    }
+    this.notifyFrame();
   }
 
   subscribe(listener: () => void): () => void {

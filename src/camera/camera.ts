@@ -98,7 +98,7 @@ class CameraManager {
       return 'denied';
     }
 
-    const { qualityTier, lowPower } = store.getState().settings;
+    const { qualityTier, lowPower, cameraFacing } = store.getState().settings;
     const profile = getTierProfile(qualityTier, lowPower);
     const width = Math.min(640, profile.cameraWidth);
     const height = Math.min(480, profile.cameraHeight);
@@ -109,7 +109,7 @@ class CameraManager {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          facingMode: { ideal: 'user' },
+          facingMode: { ideal: cameraFacing },
           width: { ideal: width, max: 640 },
           height: { ideal: height, max: 480 },
           frameRate: { ideal: Math.min(30, profile.activeInferFps), max: 30 },
@@ -162,8 +162,10 @@ class CameraManager {
     canvas.height = v.videoHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    ctx.translate(canvas.width, 0);
-    ctx.scale(-1, 1);
+    if (store.getState().settings.cameraFacing === 'user') {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
     ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL('image/png');
   }

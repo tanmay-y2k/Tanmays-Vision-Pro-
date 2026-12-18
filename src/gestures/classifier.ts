@@ -22,9 +22,62 @@ function isFingerCurled(lm: LandmarkPoint[], tipIdx: number, pipIdx: number): bo
   return dist2D(wrist, lm[tipIdx]) < dist2D(wrist, lm[pipIdx]) * 1.02;
 }
 
+/**
+ * Map MediaPipe normalized landmark (0..1 in video frame) to screen normalized (0..1)
+ * accounting for CSS object-fit: cover cropping.
+ * Rear camera (environment): NO horizontal mirroring.
+ * Front camera (user): mirrored to match front video.
+ */
+function mapLandmarkToScreen(
+  lmX: number,
+  lmY: number,
+  videoW: number,
+  videoH: number,
+  mirrorX: boolean
+): { x: number; y: number } {
+  const nx = mirrorX ? 1 - lmX : lmX;
+  const ny = lmY;
+
+  const sw = typeof window !== 'undefined' ? Math.max(1, window.innerWidth) : 400;
+  const sh = typeof window !== 'undefined' ? Math.max(1, window.innerHeight) : 800;
+  const va = videoW / Math.max(1, videoH);
+  const sa = sw / sh;
+
+  let sx = nx;
+  let sy = ny;
+  if (va > sa) {
+    // Video is wider than screen: horizontal edges cropped by object-fit: cover
+    const displayedW = sh * va;
+    const cropX = (displayedW - sw) * 0.5;
+    sx = (nx * displayedW - cropX) / sw;
+    sy = ny;
+  } else {
+    // Screen is wider than video: vertical edges cropped by object-fit: cover
+    const displayedH = sw / va;
+    const cropY = (displayedH - sh) * 0.5;
+    sx = nx;
+    sy = (ny * displayedH - cropY) / sh;
+  }
+
+  return {
+    x: Math.max(0.01, Math.min(0.99, sx)),
+    y: Math.max(0.01, Math.min(0.99, sy)),
+  };
+}
+
+function normalizeHandedness(
+  raw: ('Left' | 'Right') | null | undefined,
+  swapForRear: boolean
+): 'Left' | 'Right' | null {
+  if (!raw) return null;
+  if (!swapForRear) return raw;
+  return raw === 'Left' ? 'Right' : 'Left';
+}
+
 export class GestureClassifier {
   private calib: CalibrationData = loadCalibration();
   private cursorFilter = new OneEuroFilter2D(1.5, 0.045, 1.0);
+  private secondCursorFilter = new OneEuroFilter2D(1.5, 0.045, 1.0);
 
   // Hysteresis states
   private pinching = false;
@@ -50,12 +103,12 @@ export class GestureClassifier {
   private thumbsUpStartMs = 0;
   private thumbsUpFired = false;
 
-  // Palm flip detection (track palm normal Z sign)
+  // Palm flip detection
   private lastPalmSign = 0;
   private lastPalmFlipMs = 0;
 
-  // Swipe detection
-  private swipeHistory: { x: number; t: number }[] = [];
+  // Swipe detection (horizontal + downward minimize)
+  private swipeHistory: { x: number; y: number; t: number }[] = [];
   private lastSwipeMs = 0;
 
   // Two-finger scroll
@@ -71,6 +124,7 @@ export class GestureClassifier {
 
   reset(): void {
     this.cursorFilter.reset();
+    this.secondCursorFilter.reset();
     this.pinching = false;
     this.dragging = false;
     this.dwellStartMs = 0;
@@ -79,14 +133,20 @@ export class GestureClassifier {
     this.fistStartMs = 0;
     this.thumbsUpStartMs = 0;
     this.lastScrollY = null;
-    this.twoHandPinching = false;
+    if (this.twoHandPinching) {
+      this.twoHandPinching = false;
+      gestureBus.emit('twoHandZoomEnd');
+    }
     this.swipeHistory = [];
   }
 
   process(
     handsLandmarks: LandmarkPoint[][],
     nowMs: number,
-    confidence = 0.9
+    confidence = 0.9,
+    videoW = 640,
+    videoH = 480,
+    handednesses: (('Left' | 'Right') | null)[] = []
   ): { primary: HandState; secondary: HandState } {
     if (handsLandmarks.length === 0) {
       this.reset();
@@ -99,6 +159,9 @@ export class GestureClassifier {
           confidence: 0,
           pinchStrength: 0,
           dwellProgress: 0,
+          fistProgress: 0,
+          handSize: 0.15,
+          handedness: null,
         },
         secondary: {
           present: false,
@@ -108,17 +171,23 @@ export class GestureClassifier {
           confidence: 0,
           pinchStrength: 0,
           dwellProgress: 0,
+          fistProgress: 0,
+          handSize: 0.15,
+          handedness: null,
         },
       };
     }
 
+    const isRear = store.getState().settings.cameraFacing !== 'user';
+    const mirrorX = !isRear;
     const lm = handsLandmarks[0];
     const sens = store.getState().settings.gestureSensitivity;
+    const handSize = computeHandSize(lm);
+    const primaryHandedness = normalizeHandedness(handednesses[0], isRear);
 
-    // Mirror X for front camera so cursor follows user naturally
-    const rawX = Math.max(0.02, Math.min(0.98, 1 - lm[8].x));
-    const rawY = Math.max(0.02, Math.min(0.98, lm[8].y));
-    const cursor = this.cursorFilter.filter(rawX, rawY, nowMs);
+    // Map index fingertip (landmark 8) with object-fit: cover cropping compensation
+    const mapped = mapLandmarkToScreen(lm[8].x, lm[8].y, videoW, videoH, mirrorX);
+    const cursor = this.cursorFilter.filter(mapped.x, mapped.y, nowMs);
 
     const pinchRatio = computeNormalizedPinch(lm);
     const enterThresh = this.calib.pinchEnterRatio * sens;
@@ -149,22 +218,24 @@ export class GestureClassifier {
       this.dragging = false;
     }
 
-    if (this.pinching) {
+    if (this.pinching && handsLandmarks.length < 2) {
       const movedFromStart = Math.hypot(
         cursor.x - this.pinchStartPos.x,
         cursor.y - this.pinchStartPos.y
       );
-      if (!this.dragging && movedFromStart >= 0.032) {
+      if (!this.dragging && movedFromStart >= 0.025) {
         this.dragging = true;
-        gestureBus.emit('dragStart', { x: this.pinchStartPos.x, y: this.pinchStartPos.y });
+        gestureBus.emit('dragStart', {
+          x: this.pinchStartPos.x,
+          y: this.pinchStartPos.y,
+          handSize,
+        });
       }
       if (this.dragging) {
         const dx = cursor.x - this.lastDragPos.x;
         const dy = cursor.y - this.lastDragPos.y;
         this.lastDragPos = { ...cursor };
-        if (Math.abs(dx) > 0.0005 || Math.abs(dy) > 0.0005) {
-          gestureBus.emit('dragMove', { x: cursor.x, y: cursor.y, dx, dy });
-        }
+        gestureBus.emit('dragMove', { x: cursor.x, y: cursor.y, dx, dy, handSize });
       }
     }
 
@@ -179,7 +250,7 @@ export class GestureClassifier {
     const ringCurled = isFingerCurled(lm, 16, 14);
     const pinkyCurled = isFingerCurled(lm, 20, 18);
 
-    const thumbUp = lm[4].y < lm[3].y && lm[4].y < lm[5].y - computeHandSize(lm) * 0.18;
+    const thumbUp = lm[4].y < lm[3].y && lm[4].y < lm[5].y - handSize * 0.18;
 
     const isOpenPalm = !this.pinching && indexUp && middleUp && ringUp && pinkyUp;
     const isFist = !this.pinching && indexCurled && middleCurled && ringCurled && pinkyCurled && !thumbUp;
@@ -187,8 +258,8 @@ export class GestureClassifier {
     const isThumbsUp = !this.pinching && thumbUp && indexCurled && middleCurled && ringCurled && pinkyCurled;
 
     let detectedGesture: GestureName = 'point';
+    let fistProgress = 0;
 
-    // Secondary hand + Two-hand pinch zoom
     let secondaryState: HandState = {
       present: false,
       landmarks: [],
@@ -197,16 +268,17 @@ export class GestureClassifier {
       confidence: 0,
       pinchStrength: 0,
       dwellProgress: 0,
+      fistProgress: 0,
+      handSize: 0.15,
+      handedness: null,
     };
 
     if (handsLandmarks.length > 1) {
       const lm2 = handsLandmarks[1];
       const pinch2 = computeNormalizedPinch(lm2);
       const isPinch2 = pinch2 <= enterThresh * 1.15;
-      const c2 = {
-        x: Math.max(0.02, Math.min(0.98, 1 - lm2[8].x)),
-        y: Math.max(0.02, Math.min(0.98, lm2[8].y)),
-      };
+      const mapped2 = mapLandmarkToScreen(lm2[8].x, lm2[8].y, videoW, videoH, mirrorX);
+      const c2 = this.secondCursorFilter.filter(mapped2.x, mapped2.y, nowMs);
       secondaryState = {
         present: true,
         landmarks: lm2,
@@ -215,6 +287,9 @@ export class GestureClassifier {
         confidence,
         pinchStrength: isPinch2 ? 1 : 0.2,
         dwellProgress: 0,
+        fistProgress: 0,
+        handSize: computeHandSize(lm2),
+        handedness: normalizeHandedness(handednesses[1], isRear),
       };
 
       if (this.pinching && isPinch2) {
@@ -225,16 +300,23 @@ export class GestureClassifier {
         } else {
           const scaleDelta = distHands - this.lastTwoHandDist;
           this.lastTwoHandDist = distHands;
-          if (Math.abs(scaleDelta) > 0.004) {
-            gestureBus.emit('twoHandZoom', { scaleDelta, distance: distHands });
+          if (Math.abs(scaleDelta) > 0.002) {
+            gestureBus.emit('twoHandZoom', {
+              p1: cursor,
+              p2: c2,
+              scaleDelta,
+              distance: distHands,
+            });
           }
         }
         detectedGesture = 'two_hand_zoom';
-      } else {
+      } else if (this.twoHandPinching) {
         this.twoHandPinching = false;
+        gestureBus.emit('twoHandZoomEnd');
       }
-    } else {
+    } else if (this.twoHandPinching) {
       this.twoHandPinching = false;
+      gestureBus.emit('twoHandZoomEnd');
     }
 
     if (detectedGesture !== 'two_hand_zoom') {
@@ -251,13 +333,17 @@ export class GestureClassifier {
         } else {
           const held = nowMs - this.fistStartMs;
           if (store.getState().vrMode) {
+            fistProgress = Math.min(1, held / 1500);
             if (held >= 1500 && !this.exitedVrForFist) {
               this.exitedVrForFist = true;
               gestureBus.emit('exitVr');
             }
-          } else if (held >= 500 && !this.closedWindowForFist) {
-            this.closedWindowForFist = true;
-            gestureBus.emit('closeWindow');
+          } else {
+            fistProgress = Math.min(1, held / 500);
+            if (held >= 500 && !this.closedWindowForFist) {
+              this.closedWindowForFist = true;
+              gestureBus.emit('closeWindow', { x: cursor.x, y: cursor.y });
+            }
           }
         }
       } else {
@@ -298,14 +384,20 @@ export class GestureClassifier {
           }
           if (sign !== 0) this.lastPalmSign = sign;
 
-          // Swipe left/right detection
-          const palmX = 1 - lm[9].x;
-          this.swipeHistory.push({ x: palmX, t: nowMs });
-          this.swipeHistory = this.swipeHistory.filter((p) => nowMs - p.t <= 320);
-          if (this.swipeHistory.length >= 3 && nowMs - this.lastSwipeMs > 900) {
+          // Open-palm swipe left / right / down detection
+          const palmMapped = mapLandmarkToScreen(lm[9].x, lm[9].y, videoW, videoH, mirrorX);
+          this.swipeHistory.push({ x: palmMapped.x, y: palmMapped.y, t: nowMs });
+          this.swipeHistory = this.swipeHistory.filter((p) => nowMs - p.t <= 340);
+          if (this.swipeHistory.length >= 3 && nowMs - this.lastSwipeMs > 850) {
             const oldest = this.swipeHistory[0];
-            const dx = palmX - oldest.x;
-            if (Math.abs(dx) > 0.24) {
+            const dx = palmMapped.x - oldest.x;
+            const dy = palmMapped.y - oldest.y;
+            if (dy > 0.2 && dy > Math.abs(dx) * 1.25) {
+              this.lastSwipeMs = nowMs;
+              this.swipeHistory = [];
+              detectedGesture = 'swipe_down';
+              gestureBus.emit('minimizeWindow', { x: cursor.x, y: cursor.y });
+            } else if (Math.abs(dx) > 0.22 && Math.abs(dx) > Math.abs(dy) * 1.2) {
               this.lastSwipeMs = nowMs;
               this.swipeHistory = [];
               const dir = dx > 0 ? 'right' : 'left';
@@ -365,7 +457,7 @@ export class GestureClassifier {
           this.dwellFired = true;
           detectedGesture = 'dwell';
           gestureBus.emit('dwellClick', { x: cursor.x, y: cursor.y });
-          this.dwellStartMs = nowMs + 500; // cooldown before next dwell
+          this.dwellStartMs = nowMs + 500;
         }
       }
     } else {
@@ -382,6 +474,9 @@ export class GestureClassifier {
         confidence,
         pinchStrength,
         dwellProgress,
+        fistProgress,
+        handSize,
+        handedness: primaryHandedness,
       },
       secondary: secondaryState,
     };

@@ -7,11 +7,13 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -62,6 +64,14 @@ class MainActivity : ComponentActivity() {
     window.decorView.setBackgroundColor(Color.BLACK)
     applyImmersive(true)
 
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      try {
+        WebView.setDataDirectorySuffix("aether")
+      } catch (_: Throwable) {
+        // Already initialized in this process
+      }
+    }
+
     webView = WebView(this).apply {
       layoutParams = ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -92,7 +102,14 @@ class MainActivity : ComponentActivity() {
             val assetPath = "public/$rawPath"
             return try {
               val stream = assets.open(assetPath)
-              WebResourceResponse(guessMimeType(rawPath), "UTF-8", stream)
+              WebResourceResponse(
+                guessMimeType(rawPath),
+                "UTF-8",
+                200,
+                "OK",
+                mapOf("Access-Control-Allow-Origin" to "*"),
+                stream
+              )
             } catch (_: Exception) {
               WebResourceResponse(
                 "text/plain",
@@ -111,9 +128,18 @@ class MainActivity : ComponentActivity() {
           view: WebView?,
           request: WebResourceRequest?
         ): Boolean {
-          val url = request?.url?.toString() ?: return false
-          if (url.startsWith("https://appassets.androidplatform.net")) {
-            return false
+          return false
+        }
+
+        override fun onRenderProcessGone(
+          view: WebView?,
+          detail: RenderProcessGoneDetail?
+        ): Boolean {
+          if (view === webView) {
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.destroy()
+            recreate()
+            return true
           }
           return false
         }
@@ -177,7 +203,10 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
-    webView.destroy()
+    if (::webView.isInitialized) {
+      (webView.parent as? ViewGroup)?.removeView(webView)
+      webView.destroy()
+    }
     super.onDestroy()
   }
 

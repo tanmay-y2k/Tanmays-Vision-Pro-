@@ -81,6 +81,44 @@ const SettingsApp: React.FC<AppComponentProps> = () => {
         </div>
       </div>
 
+      {/* Camera Facing (Back / Front) */}
+      <div style={sectionStyle}>
+        <div style={labelRow}>{strings.settings.cameraFacing}</div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {(
+            [
+              ['environment', strings.settings.cameraBack],
+              ['user', strings.settings.cameraFront],
+            ] as const
+          ).map(([facing, label]) => (
+            <button
+              key={facing}
+              data-spatial-clickable="true"
+              onClick={() => {
+                if (settings.cameraFacing === facing) return;
+                store.updateSettings({ cameraFacing: facing });
+                import('../../camera/camera').then(({ cameraManager }) => {
+                  void cameraManager.start();
+                });
+              }}
+              style={{
+                flex: 1,
+                minHeight: 34,
+                borderRadius: 8,
+                border:
+                  settings.cameraFacing === facing
+                    ? '1px solid #fff'
+                    : '1px solid rgba(255,255,255,0.2)',
+                backgroundColor:
+                  settings.cameraFacing === facing ? 'rgba(255,255,255,0.14)' : 'transparent',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Live 3-Axis Gyro Indicator + Recenter */}
       <div style={sectionStyle}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
