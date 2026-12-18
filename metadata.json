@@ -1,0 +1,6 @@
+{
+  "name": "Aether",
+  "description": "Lightweight spatial-computing shell for Android with on-device hand gestures, 3-axis gyro tracking, floating windows, and stereo VR mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
