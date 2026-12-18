@@ -6,6 +6,7 @@ export interface TrackerStatusSnapshot {
   modelState: 'idle' | 'loading' | 'loaded' | 'failed';
   delegate: 'GPU' | 'CPU' | null;
   source: 'local' | 'cdn' | null;
+  thread: 'worker' | 'main' | null;
   hands: number;
   inferenceMs: number;
   error: string;
@@ -18,6 +19,7 @@ class TrackerStatusStore {
     modelState: 'idle',
     delegate: null,
     source: null,
+    thread: null,
     hands: 0,
     inferenceMs: 0,
     error: '',
@@ -37,6 +39,7 @@ class TrackerStatusStore {
       next.modelState !== this.snapshot.modelState ||
       next.delegate !== this.snapshot.delegate ||
       next.source !== this.snapshot.source ||
+      next.thread !== this.snapshot.thread ||
       next.hands !== this.snapshot.hands ||
       next.inferenceMs !== this.snapshot.inferenceMs ||
       next.error !== this.snapshot.error;

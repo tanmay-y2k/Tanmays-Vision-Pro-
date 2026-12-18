@@ -2,7 +2,6 @@ import React, { useEffect } from 'react';
 import { cameraManager } from './camera/camera';
 import { PassthroughBackground } from './camera/passthrough';
 import { useStore } from './core/store';
-import { landmarkerEngine } from './gestures/landmarkerEngine';
 import { handTracker } from './gestures/tracker';
 import { LauncherDock } from './launcher/dock';
 import { gyroTracker } from './sensors/gyro';
@@ -21,7 +20,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     window.AetherNative?.setImmersive?.(true);
-    void landmarkerEngine.ensureLoaded();
+    handTracker.preloadWorker();
   }, []);
 
   useEffect(() => {

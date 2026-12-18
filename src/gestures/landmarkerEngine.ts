@@ -37,7 +37,7 @@ async function createWithDelegate(
       delegate,
     },
     runningMode: 'VIDEO',
-    numHands: 2,
+    numHands: 1,
     minHandDetectionConfidence: 0.5,
     minHandPresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,

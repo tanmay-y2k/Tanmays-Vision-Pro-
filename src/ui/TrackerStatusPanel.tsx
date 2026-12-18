@@ -7,7 +7,11 @@ export const TrackerStatusPanel: React.FC = () => {
   const debug = useStore((s) => s.settings.debug);
 
   const shouldShow =
-    !status.camera || !status.modelLoaded || Boolean(status.error) || debug;
+    !status.camera ||
+    !status.modelLoaded ||
+    status.thread === 'main' ||
+    Boolean(status.error) ||
+    debug;
 
   if (!shouldShow) return null;
 
@@ -19,6 +23,13 @@ export const TrackerStatusPanel: React.FC = () => {
       : status.modelState === 'failed'
       ? 'failed'
       : 'idle';
+
+  const threadLabel =
+    status.thread === 'main'
+      ? 'main (slow)'
+      : status.thread === 'worker'
+      ? 'worker'
+      : '—';
 
   return (
     <div
@@ -41,6 +52,7 @@ export const TrackerStatusPanel: React.FC = () => {
     >
       <div>camera: {status.camera ? 'yes' : 'no'}</div>
       <div>model: {modelLabel}</div>
+      <div>thread: {threadLabel}</div>
       <div>
         hands: {status.hands} | inference: {status.inferenceMs} ms
       </div>
